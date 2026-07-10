@@ -7,10 +7,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tattoo-scrape-expanded-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,10 +23,9 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install requests beautifulsoup4 lxml pillow ImageHash playwright
-          python -m playwright install --with-deps chromium
+          pip install requests beautifulsoup4 lxml pillow ImageHash
       - name: Scrape expanded sources
-        run: python scrape_expanded.py
+        run: python scrape_expanded_fast.py
       - name: Build artifact
         run: zip -9 -r tattoo-expanded-candidates.zip out
       - uses: actions/upload-artifact@v4
