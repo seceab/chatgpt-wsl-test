@@ -14,9 +14,10 @@ permissions:
 jobs:
   snapshot:
     runs-on: ubuntu-latest
+
     steps:
       - name: Check out requested revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
@@ -24,22 +25,24 @@ jobs:
 
       - name: Build verified repository snapshot
         shell: bash
+        env:
+          REQUESTED_REF: ${{ inputs.ref || github.sha }}
         run: |
           set -euo pipefail
 
           SOURCE_SHA="$(git rev-parse HEAD)"
-          REQUESTED_REF='${{ inputs.ref }}'
-          if [ -z "$REQUESTED_REF" ]; then
-            REQUESTED_REF='${{ github.sha }}'
-          fi
 
-          git archive --format=zip --output=repo.zip "$SOURCE_SHA"
+          # git archive reads the committed Git tree, not incidental runner state.
+          git archive \
+            --format=zip \
+            --output=repo.zip \
+            "$SOURCE_SHA"
+
           REPO_ZIP_SHA256="$(sha256sum repo.zip | awk '{print $1}')"
 
           SOURCE_SHA="$SOURCE_SHA" \
-          REQUESTED_REF="$REQUESTED_REF" \
           REPO_ZIP_SHA256="$REPO_ZIP_SHA256" \
-          python - <<'PY'
+          python3 - <<'PY'
           import json
           import os
 
@@ -59,7 +62,7 @@ jobs:
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_ENV"
 
       - name: Upload ChatGPT repo snapshot
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: chatgpt-repo-snapshot-${{ env.source_sha }}
           path: |
