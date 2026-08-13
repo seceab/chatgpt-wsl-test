@@ -1,0 +1,69 @@
+name: ChatGPT repo snapshot
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit SHA to snapshot. Leave blank for the workflow commit.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out requested revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build verified repository snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SOURCE_SHA="$(git rev-parse HEAD)"
+          REQUESTED_REF='${{ inputs.ref }}'
+          if [ -z "$REQUESTED_REF" ]; then
+            REQUESTED_REF='${{ github.sha }}'
+          fi
+
+          git archive --format=zip --output=repo.zip "$SOURCE_SHA"
+          REPO_ZIP_SHA256="$(sha256sum repo.zip | awk '{print $1}')"
+
+          SOURCE_SHA="$SOURCE_SHA" \
+          REQUESTED_REF="$REQUESTED_REF" \
+          REPO_ZIP_SHA256="$REPO_ZIP_SHA256" \
+          python - <<'PY'
+          import json
+          import os
+
+          metadata = {
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "requested_ref": os.environ["REQUESTED_REF"],
+              "commit_sha": os.environ["SOURCE_SHA"],
+              "repo_zip_sha256": os.environ["REPO_ZIP_SHA256"],
+              "workflow_run_id": os.environ["GITHUB_RUN_ID"],
+          }
+
+          with open("snapshot-metadata.json", "w", encoding="utf-8") as f:
+              json.dump(metadata, f, indent=2, sort_keys=True)
+              f.write("\n")
+          PY
+
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_ENV"
+
+      - name: Upload ChatGPT repo snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatgpt-repo-snapshot-${{ env.source_sha }}
+          path: |
+            repo.zip
+            snapshot-metadata.json
+          if-no-files-found: error
+          retention-days: 1
